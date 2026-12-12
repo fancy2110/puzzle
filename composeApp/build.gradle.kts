@@ -107,11 +107,28 @@ android {
         compose = true
     }
 
+    signingConfigs {
+        create("release") {
+            // 正式签名尚未确定：CI 通过 -PKEYSTORE_FILE 等传入固定的 debug keystore，
+            // 保证每个版本签名一致、可覆盖升级。本地未传时回退到 debug keystore。
+            val keystorePath = providers.gradleProperty("KEYSTORE_FILE").orNull
+            if (keystorePath != null) {
+                storeFile = file(keystorePath)
+                storePassword = providers.gradleProperty("KEYSTORE_PASSWORD").orNull
+                keyAlias = providers.gradleProperty("KEY_ALIAS").orNull
+                keyPassword = providers.gradleProperty("KEY_PASSWORD").orNull
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // 正式签名尚未确定：当前复用 debug keystore，产出可安装、可内测的 release APK。
-            // 注意：换成正式 keystore 后，已安装的 debug 签名版本将无法覆盖升级。
-            signingConfig = signingConfigs.getByName("debug")
+            // 注意：将来换成正式 keystore 后，已安装的 debug 签名版本无法覆盖升级。
+            signingConfig = if (providers.gradleProperty("KEYSTORE_FILE").isPresent) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }

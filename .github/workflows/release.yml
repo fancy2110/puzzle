@@ -60,23 +60,34 @@ jobs:
             echo "缺少 secret DEBUG_KEYSTORE_BASE64，无法保证签名一致，终止" >&2
             exit 1
           fi
-          mkdir -p "$HOME/.android"
-          printf '%s' "$KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
-          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android \
+          mkdir -p ci
+          printf '%s' "$KEYSTORE_B64" | base64 -d > ci/debug.keystore
+          keytool -list -keystore ci/debug.keystore -storepass android \
             -alias androiddebugkey | tail -2
 
       - name: Build signed release APK
         run: |
           ./gradlew :composeApp:assembleRelease --no-daemon \
             -PVERSION_NAME="$VERSION_NAME" \
-            -PVERSION_CODE="$VERSION_CODE"
+            -PVERSION_CODE="$VERSION_CODE" \
+            -PKEYSTORE_FILE="$PWD/ci/debug.keystore" \
+            -PKEYSTORE_PASSWORD=android \
+            -PKEY_ALIAS=androiddebugkey \
+            -PKEY_PASSWORD=android
 
       - name: Verify APK signature
         run: |
           APK=$(ls composeApp/build/outputs/apk/release/*.apk | head -1)
           echo "Built APK: $APK"
           BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          "$BUILD_TOOLS/apksigner" verify --print-certs "$APK"
+          CERTS=$("$BUILD_TOOLS/apksigner" verify --print-certs "$APK")
+          echo "$CERTS"
+          # 断言签名证书与 ci/debug.keystore 一致，防止退化成每次随机的 debug keystore
+          EXPECTED_CERT_SHA256="2066d0fefa8580abdf07da6604dfe07aeb5b62310f7b8741787da1c797a4069e"
+          if ! echo "$CERTS" | grep -q "SHA-256 digest: $EXPECTED_CERT_SHA256"; then
+            echo "签名证书与固定 keystore 不一致，终止发布" >&2
+            exit 1
+          fi
 
       - name: Rename APK
         run: |

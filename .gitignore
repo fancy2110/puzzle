@@ -34,3 +34,7 @@ output/
 .DS_Store
 .vscode/
 node_modules/
+
+# CI 签名密钥（本地保留，仓库内不入库）
+ci/*.keystore
+ci/*.jks

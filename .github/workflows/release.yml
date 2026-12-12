@@ -92,10 +92,12 @@ jobs:
 
       - name: Publish GitHub Release
         run: |
+          # 版本号在本 step 内从 TAG 重新推导，不依赖跨 step 传递
+          VERSION_IN_NOTES="${TAG#v}"
           cat > release-notes.md <<EOF
           ### 故事拼图 ${TAG}
 
-          - 版本：`${VERSION_NAME}`（versionCode ${VERSION_CODE}）
+          - 版本：\`${VERSION_IN_NOTES}\`（versionCode ${VERSION_CODE}）
           - 提交：\`${GITHUB_SHA:0:7}\`
           - 签名：debug keystore —— 可直接安装测试，但不能上架；将来换成正式签名后需要先卸载旧版本
           - 安装：\`adb install -r puzzle-${TAG}.apk\`
@@ -103,6 +105,7 @@ jobs:
           > 当前为内测包，未做混淆与正式签名。
           EOF
           if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "故事拼图 $TAG" --notes-file release-notes.md
             gh release upload "$TAG" "$APK_PATH" --clobber
           else
             gh release create "$TAG" "$APK_PATH" \

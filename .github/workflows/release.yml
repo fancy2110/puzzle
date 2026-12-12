@@ -1,0 +1,97 @@
+name: Release APK
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag，例如 v1.0.0'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release-apk:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Resolve release tag
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "Release tag: $TAG"
+
+      - name: Ensure debug keystore
+        run: |
+          # release 构建当前复用 debug 签名，runner 上没有该 keystore 时先生成
+          mkdir -p "$HOME/.android"
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -v \
+              -keystore "$HOME/.android/debug.keystore" \
+              -storepass android -keypass android \
+              -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Build signed release APK
+        run: |
+          ./gradlew :composeApp:assembleRelease --no-daemon \
+            -PVERSION_NAME="${TAG#v}" \
+            -PVERSION_CODE="${GITHUB_RUN_NUMBER}"
+
+      - name: Verify APK signature
+        run: |
+          APK=$(ls composeApp/build/outputs/apk/release/*.apk | head -1)
+          echo "Built APK: $APK"
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BUILD_TOOLS/apksigner" verify --print-certs "$APK"
+
+      - name: Rename APK
+        run: |
+          SRC=$(ls composeApp/build/outputs/apk/release/*.apk | head -1)
+          DEST="puzzle-${TAG}.apk"
+          cp "$SRC" "$DEST"
+          echo "APK_PATH=$DEST" >> "$GITHUB_ENV"
+          ls -lh "$DEST"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: puzzle-${{ env.TAG }}-apk
+          path: ${{ env.APK_PATH }}
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        run: |
+          cat > release-notes.md <<EOF
+          ### 故事拼图 ${TAG}
+
+          - 版本：`${TAG#v}`（versionCode ${GITHUB_RUN_NUMBER}）
+          - 提交：\`${GITHUB_SHA:0:7}\`
+          - 签名：debug keystore —— 可直接安装测试，但不能上架；将来换成正式签名后需要先卸载旧版本
+          - 安装：\`adb install -r puzzle-${TAG}.apk\`
+
+          > 当前为内测包，未做混淆与正式签名。
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_PATH" --clobber
+          else
+            gh release create "$TAG" "$APK_PATH" \
+              --title "故事拼图 $TAG" \
+              --notes-file release-notes.md
+          fi

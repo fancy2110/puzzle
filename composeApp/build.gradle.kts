@@ -90,8 +90,9 @@ android {
         applicationId = "com.puzzle.game"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        // 允许通过 -PVERSION_CODE / -PVERSION_NAME 覆盖，便于发布流水线逐版本递增
+        versionCode = providers.gradleProperty("VERSION_CODE").orElse("1").get().toInt()
+        versionName = providers.gradleProperty("VERSION_NAME").orElse("1.0.0").get()
         manifestPlaceholders["UMENG_APP_KEY"] = providers.gradleProperty("UMENG_ANDROID_APP_KEY").orElse("").get()
         manifestPlaceholders["UMENG_CHANNEL"] = providers.gradleProperty("UMENG_CHANNEL").orElse("official").get()
         manifestPlaceholders["UMENG_ANALYTICS_ENABLED"] = providers.gradleProperty("UMENG_ANALYTICS_ENABLED").orElse("false").get()
@@ -104,6 +105,14 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    buildTypes {
+        release {
+            // 正式签名尚未确定：当前复用 debug keystore，产出可安装、可内测的 release APK。
+            // 注意：换成正式 keystore 后，已安装的 debug 签名版本将无法覆盖升级。
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
 }
 
